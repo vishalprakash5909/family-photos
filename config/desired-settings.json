@@ -1,0 +1,36 @@
+{
+  "storageTemplate": {
+    "enabled": true,
+    "hashVerificationEnabled": false,
+    "template": "{{y}}/{{y}}-{{MM}}/{{y}}{{MM}}{{dd}}_{{HH}}{{mm}}{{ss}}_{{filename}}"
+  },
+  "job": {
+    "smartSearch": {
+      "concurrency": 2
+    },
+    "faceDetection": {
+      "concurrency": 2
+    },
+    "ocr": {
+      "concurrency": 2
+    },
+    "thumbnailGeneration": {
+      "concurrency": 2
+    },
+    "metadataExtraction": {
+      "concurrency": 2
+    },
+    "videoConversion": {
+      "concurrency": 1
+    },
+    "backgroundTask": {
+      "concurrency": 2
+    }
+  },
+  "machineLearning": {
+    "enabled": true,
+    "urls": [
+      "http://machine-learning:3003"
+    ]
+  }
+}

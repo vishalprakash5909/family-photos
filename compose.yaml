@@ -1,0 +1,118 @@
+# Family Photos (Immich, pinned). Start: /mnt/vol1/vault/bin/with-secrets apps/family-photos shared/telegram -- docker compose up -d
+# Needs vault apps/family-photos DB_PASSWORD (letters+digits only). Docker paths use ${VOL1} (=/Volumes/Expansion), never /mnt/vol1.
+name: ${APP_NAME}
+
+x-log: &log
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  app:
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION}
+    container_name: ${APP_NAME}
+    restart: unless-stopped
+    logging: *log
+    depends_on:
+      database: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      TZ: ${TZ}
+      DB_HOSTNAME: database
+      DB_USERNAME: immich
+      DB_DATABASE_NAME: immich
+      DB_PASSWORD: ${DB_PASSWORD:?start with vault/bin/with-secrets apps/family-photos -- docker compose up -d}
+      REDIS_HOSTNAME: redis
+      IMMICH_MACHINE_LEARNING_URL: http://machine-learning:3003   # compose service name (Immich default expects immich-machine-learning)
+    ports:
+      - "127.0.0.1:${PORT}:2283"   # localhost only: reached from outside via the Cloudflare tunnel
+    volumes:
+      - ${PHOTOS_DIR}:/data                       # originals + library + upload on the drive
+      - ${THUMBS_DIR}:/data/thumbs                # regenerable previews on the internal SSD
+      - ${VOL1}/logs/apps/${APP_NAME}:/var/log/app
+      - ${VOL1}/logs/access/${APP_NAME}:/var/log/access
+    healthcheck:
+      disable: false
+
+  machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}
+    container_name: ${APP_NAME}-ml
+    restart: unless-stopped
+    logging: *log
+    mem_limit: 4g
+    environment:
+      TZ: ${TZ}
+      MACHINE_LEARNING_REQUEST_THREADS: "2"
+      MACHINE_LEARNING_MODEL_INTER_OP_THREADS: "1"
+      MACHINE_LEARNING_MODEL_INTRA_OP_THREADS: "2"
+    volumes:
+      - model-cache:/cache
+    healthcheck:
+      disable: false
+
+  redis:
+    image: docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd
+    container_name: ${APP_NAME}-redis
+    restart: unless-stopped
+    logging: *log
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+      interval: 30s
+
+  database:
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    container_name: ${APP_NAME}-db
+    restart: unless-stopped
+    logging: *log
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: immich
+      POSTGRES_DB: immich
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?start with vault/bin/with-secrets apps/family-photos -- docker compose up -d}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    volumes:
+      - ${DB_DIR}:/var/lib/postgresql/data       # internal SSD; nightly dump goes to ${BACKUP_DIR}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U immich -d immich"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  # Nightly pg_dumpall (02:30 IST, keep 14), container health watchdog (every 2 min), heartbeat file.
+  ops:
+    image: alpine:3.22
+    container_name: ${APP_NAME}-ops
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }
+    depends_on:
+      database: { condition: service_healthy }
+    environment:
+      TZ: ${TZ}
+      APP_NAME: ${APP_NAME}
+      DB_HOST: database
+      PGUSER: immich
+      PGPASSWORD: ${DB_PASSWORD}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      CALLMEBOT_PHONE: ${CALLMEBOT_PHONE:-}
+      CALLMEBOT_APIKEY: ${CALLMEBOT_APIKEY:-}
+      ALERT_STATE_DIR: /alertlogs
+    command:
+      - /bin/sh
+      - -c
+      - |
+        apk add --no-cache bash curl python3 tzdata postgresql17-client gzip docker-cli >/dev/null
+        env | grep -E '^(PGUSER|PGPASSWORD|DB_HOST|APP_NAME|TZ|ALERT_STATE_DIR|CALLMEBOT_[A-Z]+|TELEGRAM_[A-Z_]+)=' | sed 's/^/export /; s/=/="/; s/$$/"/' > /run/ops.env
+        chmod 600 /run/ops.env
+        printf '%s\n' '30 2 * * * /bin/bash /ops/backup.sh >> /var/log/app/ops.log 2>&1' '*/2 * * * * /bin/bash /ops/watch.sh >> /var/log/app/ops.log 2>&1' > /etc/crontabs/root
+        exec crond -f -l 8
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./ops:/ops:ro
+      - ${BACKUP_DIR}:/backups
+      - ${VOL1}/monitoring/alerts:/alerts:ro
+      - ${VOL1}/logs/alerts:/alertlogs
+      - ${VOL1}/logs/heartbeat:/heartbeat
+      - ${VOL1}/logs/apps/${APP_NAME}:/var/log/app
+
+volumes:
+  model-cache:
