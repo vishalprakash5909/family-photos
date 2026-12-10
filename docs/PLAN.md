@@ -225,3 +225,32 @@ Flow: scanner finds issue -> Telegram alert with severity -> fix is built and te
 15. Origin TLS: **Let's Encrypt on the origin + Cloudflare Full (strict)**.
 16. Which of the improvements in section 20 to include (default: 1,3,4,6,7,13,14 in v1; rest later).
 Also: phases shift. P1 stays; P2.5 = app fork + update server; P3 Docs+Medical; P4 security pipeline + staging; P5 extras.
+
+# ADDENDUM v3 (2026-12-10): big-video uploads without a VPN (BUILT, see CHANGELOG 2026-12-10)
+
+Problem: Cloudflare's free plan caps request bodies at 100 MB, so videos above that fail on `memories.vedas-family.com` (413). The Immich app can pick the server URL by itself ("automatic URL switching"), so the family gets three routes and the app chooses:
+
+| # | Route | When the app uses it | Path | Limit |
+|---|-------|----------------------|------|-------|
+| 1 | Home Wi-Fi (local endpoint) | phone is on the home Wi-Fi name | phone -> `http://192.168.68.60:8313` (nginx container `family-photos-lan`) -> Immich | none (LAN speed) |
+| 2 | Anywhere else (external endpoint #1) | internet, big files | phone -> `https://upload.vedas-family.com` (grey cloud DNS -> Oracle VM `order-relay` 161.118.180.49) -> nginx -> reverse SSH tunnel -> Mac -> Immich | none (no Cloudflare in the path) |
+| 3 | Fallback (external endpoint #2) | route 2 down | `https://memories.vedas-family.com` (Cloudflare tunnel + Access) | 100 MB per request |
+
+Immich checks the external endpoints in order and keeps the first that answers its ping, so route 2 must be listed first and route 3 last.
+
+## Design decisions
+- **No Tailscale on the VM.** The brief suggested nginx over Tailscale. A tailnet node on the VM could also reach the Mac's :22 and :8307 (serve.json), and ACLs are in Vi's admin console. Instead a dedicated container on the Mac (`family-photos-relay-tunnel`) opens an outbound SSH connection to a new locked-down VM user `phototun` and publishes one reverse port: `127.0.0.1:12283` on the VM -> `family-photos:2283` on the Mac. The key is restricted (`permitlisten="127.0.0.1:12283"`, no shell, no other forwards), so a stolen VM can reach exactly the Immich web port and nothing else on the Mac. Nothing for the Upstox relay (`ubuntu`, tinyproxy) is touched.
+- **Gate = Cloudflare Access service tokens, validated by Cloudflare itself.** Family phones get their tokens from the self-service page, the secret is shown once and is NOT in the vault, so the VM cannot compare against stored values. nginx therefore sends each request's `CF-Access-Client-Id/Secret` to `auth_request`, which asks `https://memories.vedas-family.com/api/server/ping` with those two headers; Cloudflare Access answers 200 (valid, same policy as the normal route) or 401/403/302 (refuse). Results are cached 5 min (good) / 1 min (bad). Result: the same token list as route 3, revocation works within minutes, and **no secret is stored on the VM**. If Cloudflare is unreachable the route fails closed.
+- **Second layer:** Immich still needs its own login (Access for SaaS OIDC, passwords off), so a bypassed gate alone gives nothing.
+- **Rate limiting (nginx, built in, no plugins):** per-IP `limit_req` and `limit_conn`; fail2ban jail bans IPs that collect repeated 403s. Unknown hostnames/IP-only requests get `444`.
+- **TLS:** certbot (Ubuntu package) HTTP-01 on the VM, auto-renew timer (twice daily; Let's Encrypt renews at 30 days left).
+- **Firewall:** OCI security list adds TCP 80/443 only; the VM's iptables gets the same two accepts (persisted). SSH 22 stays as is.
+- **LAN listener:** nginx container publishes `0.0.0.0:8313` on the Mac, proxies only to the Immich container (no other app is reachable through it), allow-list for private ranges, unlimited body size, no buffering. Immich itself stays on 127.0.0.1:8303. macOS firewall is off; the Mac is behind the Deco NAT and nothing is port-forwarded (verified from the VM: WAN :8313 closed).
+- **Stable LAN address:** DHCP reservation on the TP-Link Deco (Vi, by hand). Mac Wi-Fi uses a *private* Wi-Fi address, so the reservation must use that MAC.
+
+## Costs and limits (Always Free only)
+- Oracle: 10 TB/month outbound free; uploads are inbound (free). VM is the existing Always Free micro (1/8 OCPU, 1 GB): nginx streams uploads without buffering, so memory is fine; expect SSH-tunnel speed of tens of MB/s at best. ZERO new spend, no new OCI resources besides two security-list rules.
+- Cloudflare: DNS-only record (free). Let's Encrypt: free.
+
+## Phone settings (Immich app > Settings > Networking)
+Automatic URL switching ON, Wi-Fi name = home SSID, Local endpoint `http://192.168.68.60:8313`, External endpoints: `https://upload.vedas-family.com` then `https://memories.vedas-family.com`. Keep the custom proxy headers (Settings > Advanced) as they are; log in once via the normal address (OAuth), the session then works on every route.
