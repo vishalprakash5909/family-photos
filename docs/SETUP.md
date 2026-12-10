@@ -51,3 +51,6 @@ Bind stays on `127.0.0.1:8303`. Add a Cloudflare tunnel route to `http://localho
 Cloudflare's free plan caps request bodies at 100 MB. `compose.remote.yaml` adds a LAN nginx (`:8313`, home Wi-Fi) and a reverse SSH tunnel to a small public nginx (`upload.example.com`, gate = Cloudflare Access service token validated via `auth_request`). Configs in `config/lan`; deployment-specific relay/tunnel configs and helper scripts stay local; `ops/test-big-upload.sh` tests a route. The phone app picks the route with Settings > Networking > automatic URL switching. Details: `docs/PLAN.md` addendum v3.
 
 Start: `docker compose -p family-photos-remote -f compose.remote.yaml up -d` (needs RELAY_SSH_KEY from your secret store). VM: run `ops/relay-vm-install.sh`, `ops/relay-tunnel-setup.sh`; set your own host in `config/relay/upload.conf`.
+
+## Video compression (nightly)
+A nightly job re-encodes large videos to H.265 (CRF 26; CRF 23 for 4K, width >= 3840) after verifying frame count and duration, and only keeps a result that is at least 15% smaller. The checksum stays the same so phones do not re-upload.
