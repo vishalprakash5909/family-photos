@@ -53,4 +53,4 @@ Cloudflare's free plan caps request bodies at 100 MB. `compose.remote.yaml` adds
 Start: `docker compose -p family-photos-remote -f compose.remote.yaml up -d` (needs RELAY_SSH_KEY from your secret store). VM: run `ops/relay-vm-install.sh`, `ops/relay-tunnel-setup.sh`; set your own host in `config/relay/upload.conf`.
 
 ## Video compression (nightly)
-A nightly job re-encodes large videos to H.265 (CRF 26; CRF 23 for 4K, width >= 3840) after verifying frame count and duration, and only keeps a result that is at least 15% smaller. The checksum stays the same so phones do not re-upload.
+A nightly job re-encodes large videos to H.265 (CRF 26; 4K videos have their own `--crf-4k` setting, currently also 26) after verifying frame count and duration, and only keeps a result that is at least 15% smaller. The checksum stays the same so phones do not re-upload.
