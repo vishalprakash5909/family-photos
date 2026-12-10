@@ -55,3 +55,10 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 # --- app-specific below ---
+# deployment-specific (real relay host, ssh host keys): not published
+/config/relay/
+/config/tunnel/
+/ops/relay-vm-install.sh
+/ops/relay-tunnel-setup.sh
+/ops/route-speed.sh
+/ops/dns-upload.py

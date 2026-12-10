@@ -15,7 +15,7 @@ services:
     logging: *log
     ports: ["8313:80"]     # all Mac interfaces: the home LAN. Router does not forward it; remote access uses upload.vedas-family.com
     networks: [immich]
-    volumes: ["./config/lan/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    volumes: ["./config/lan/nginx.conf:/etc/nginx/nginx.conf:ro", "${VOL1}/logs/apps/family-photos:/var/log/nginx"]
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O- http://127.0.0.1/api/server/ping | grep -q pong"]
       interval: 30s
@@ -29,7 +29,7 @@ services:
     logging: *log
     networks: [immich]
     environment:
-      RELAY_HOST: 161.118.180.49
+      RELAY_HOST: ${RELAY_HOST:?set RELAY_HOST in .env}
       RELAY_SSH_KEY: ${RELAY_SSH_KEY:?start with vault/bin/with-secrets apps/family-photos -- docker compose ... up -d}
     command: ["/bin/sh", "/cfg/run.sh"]
     tmpfs: ["/keys:mode=0700"]

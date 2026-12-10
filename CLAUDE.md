@@ -27,3 +27,6 @@ PostgreSQL with the VectorChord/pgvecto.rs extensions (image `ghcr.io/immich-app
 5. When you change behaviour, update this file, `README.md`, `docs/SETUP.md` and `.env.example` in the same change.
 6. Run a secret scan (for example `gitleaks git --staged`) before every commit.
 7. Photos, thumbnails and DB are never part of this repo.
+
+## Big-video routes (large uploads without a VPN)
+Cloudflare's free plan caps request bodies at 100 MB. `compose.remote.yaml` adds a LAN nginx (`:8313`, home Wi-Fi) and a reverse SSH tunnel to a small public nginx (`upload.example.com`, gate = Cloudflare Access service token validated via `auth_request`). Configs in `config/lan`; deployment-specific relay/tunnel configs and helper scripts stay local; `ops/test-big-upload.sh` tests a route. The phone app picks the route with Settings > Networking > automatic URL switching. Details: `docs/PLAN.md` addendum v3.

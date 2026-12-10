@@ -233,7 +233,7 @@ Problem: Cloudflare's free plan caps request bodies at 100 MB, so videos above t
 | # | Route | When the app uses it | Path | Limit |
 |---|-------|----------------------|------|-------|
 | 1 | Home Wi-Fi (local endpoint) | phone is on the home Wi-Fi name | phone -> `http://192.168.68.60:8313` (nginx container `family-photos-lan`) -> Immich | none (LAN speed) |
-| 2 | Anywhere else (external endpoint #1) | internet, big files | phone -> `https://upload.vedas-family.com` (grey cloud DNS -> Oracle VM `order-relay` 161.118.180.49) -> nginx -> reverse SSH tunnel -> Mac -> Immich | none (no Cloudflare in the path) |
+| 2 | Anywhere else (external endpoint #1) | internet, big files | phone -> `https://upload.vedas-family.com` (grey cloud DNS -> Oracle VM `order-relay` <relay-vm-ip>) -> nginx -> reverse SSH tunnel -> Mac -> Immich | none (no Cloudflare in the path) |
 | 3 | Fallback (external endpoint #2) | route 2 down | `https://memories.vedas-family.com` (Cloudflare tunnel + Access) | 100 MB per request |
 
 Immich checks the external endpoints in order and keeps the first that answers its ping, so route 2 must be listed first and route 3 last.
